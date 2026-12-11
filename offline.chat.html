@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Offline Local Wi-Fi Chat</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: system-ui, -apple-system, sans-serif;
+            background-color: #0f1117;
+            color: #ffffff;
+            display: flex;
+            justify-content: center;
+            height: 100vh;
+        }
+        .app {
+            width: 100%;
+            max-width: 520px;
+            background: #181b24;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            border-left: 1px solid #2a2e3d;
+            border-right: 1px solid #2a2e3d;
+        }
+        header {
+            padding: 14px 16px;
+            background: #202430;
+            border-bottom: 1px solid #2a2e3d;
+        }
+        .title-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+        h2 { margin: 0; font-size: 18px; color: #00e676; }
+        .badge {
+            font-size: 11px;
+            background: #2a2e3d;
+            color: #00f2fe;
+            padding: 3px 8px;
+            border-radius: 12px;
+            font-weight: bold;
+        }
+        .setup-box {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-top: 8px;
+        }
+        .btn-row {
+            display: flex;
+            gap: 8px;
+        }
+        textarea, input {
+            width: 100%;
+            padding: 9px 10px;
+            border-radius: 8px;
+            border: 1px solid #353a4d;
+            background: #0f1117;
+            color: #ffffff;
+            outline: none;
+            font-size: 13px;
+        }
+        textarea {
+            font-family: monospace;
+            color: #00f2fe;
+            resize: none;
+        }
+        button {
+            padding: 9px 14px;
+            border: none;
+            border-radius: 8px;
+            background: #00e676;
+            color: #0f1117;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 13px;
+            white-space: nowrap;
+        }
+        button:hover { opacity: 0.9; }
+        button.secondary { background: #2e3344; color: #ffffff; }
+        #status {
+            font-size: 12px;
+            color: #a0a8c0;
+            margin-top: 8px;
+        }
+        #messages {
+            flex: 1;
+            padding: 16px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .msg {
+            max-width: 78%;
+            padding: 10px 14px;
+            border-radius: 14px;
+            font-size: 15px;
+            line-height: 1.4;
+            word-wrap: break-word;
+        }
+        .msg.me {
+            align-self: flex-end;
+            background: #00e676;
+            color: #0f1117;
+            border-bottom-right-radius: 3px;
+        }
+        .msg.them {
+            align-self: flex-start;
+            background: #272c3b;
+            color: #ffffff;
+            border-bottom-left-radius: 3px;
+        }
+        .msg .meta {
+            display: block;
+            font-size: 10px;
+            opacity: 0.75;
+            margin-bottom: 3px;
+            font-weight: bold;
+        }
+        .msg.system {
+            align-self: center;
+            background: transparent;
+            color: #8892b0;
+            font-size: 12px;
+            text-align: center;
+            max-width: 90%;
+        }
+        .input-bar {
+            display: flex;
+            gap: 8px;
+            padding: 12px;
+            background: #202430;
+            border-top: 1px solid #2a2e3d;
+        }
+        .input-bar input { font-size: 15px; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div class="app">
+    <header>
+        <div class="title-row">
+            <h2>Offline Wi-Fi Chat</h2>
+            <span class="badge">100% OFFLINE • NO SERVERS</span>
+        </div>
+
+        <div class="setup-box" id="setupBox">
+            <input type="text" id="usernameInput" placeholder="Enter your name (e.g., Alex)">
+            <div class="btn-row">
+                <button onclick="createInvite()">1. Create Invite Code</button>
+                <button class="secondary" onclick="copyCode()">Copy Code</button>
+            </div>
+            <textarea id="signalBox" rows="3" placeholder="Click 'Create Invite Code' OR paste your friend's code here..."></textarea>
+            <div class="btn-row">
+                <button class="secondary" onclick="processCode()" style="width: 100%;">2. Connect / Generate Reply Code</button>
+            </div>
+        </div>
+
+        <div id="status">Status: Connect both devices to the same Wi-Fi or Hotspot.</div>
+    </header>
+
+    <div id="messages">
+        <div class="msg system">
+            <strong>How to connect offline:</strong><br>
+            1. Connect both devices to the same Wi-Fi router or phone hotspot (no internet needed).<br>
+            2. <strong>Person A</strong> clicks <em>Create Invite Code</em> and sends it to Person B.<br>
+            3. <strong>Person B</strong> pastes it, clicks <em>Connect / Generate Reply Code</em>, and sends the new code back to Person A.<br>
+            4. <strong>Person A</strong> pastes the reply code and clicks <em>Connect</em>.
+        </div>
+    </div>
+
+    <div class="input-bar">
+        <input type="text" id="msgInput" placeholder="Type an offline message..." disabled>
+        <button id="sendBtn" onclick="sendMessage()" disabled>Send</button>
+    </div>
+</div>
+
+<script>
+    // Pure browser WebRTC with empty iceServers for 100% offline local network operation
+    const pc = new RTCPeerConnection({ iceServers: [] });
+
+    const usernameInput = document.getElementById('usernameInput');
+    const signalBox = document.getElementById('signalBox');
+    const statusEl = document.getElementById('status');
+    const messagesEl = document.getElementById('messages');
+    const msgInput = document.getElementById('msgInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const setupBox = document.getElementById('setupBox');
+
+    let dataChannel = null;
+    let isGatheringComplete = false;
+
+    function getMyName() {
+        return usernameInput.value.trim() || 'Me';
+    }
+
+    function bindDataChannel(channel) {
+        dataChannel = channel;
+
+        dataChannel.onopen = () => {
+            statusEl.textContent = 'Status: Connected offline! Ready to chat.';
+            statusEl.style.color = '#00e676';
+            setupBox.classList.add('hidden');
+            msgInput.disabled = false;
+            sendBtn.disabled = false;
+            msgInput.focus();
+            addSystemMsg('Direct local connection established. Zero internet required.');
+        };
+
+        dataChannel.onmessage = (event) => {
+            try {
+                const payload = JSON.parse(event.data);
+                addChatMsg(payload.sender, payload.text, 'them');
+            } catch {
+                addChatMsg('Friend', event.data, 'them');
+            }
+        };
+
+        dataChannel.onclose = () => {
+            statusEl.textContent = 'Status: Disconnected';
+            statusEl.style.color = '#ff5252';
+            msgInput.disabled = true;
+            sendBtn.disabled = true;
+            addSystemMsg('Connection closed.');
+        };
+    }
+
+    // Listen for incoming data channel (Person B)
+    pc.ondatachannel = (event) => {
+        bindDataChannel(event.channel);
+    };
+
+    // Wait for all local network candidates before outputting final code
+    pc.onicecandidate = (event) => {
+        if (event.candidate === null && pc.localDescription) {
+            isGatheringComplete = true;
+            signalBox.value = btoa(JSON.stringify(pc.localDescription));
+        }
+    };
+
+    // Step 1: Person A creates initial offer
+    async function createInvite() {
+        statusEl.textContent = 'Status: Gathering local network address...';
+        bindDataChannel(pc.createDataChannel('offline-chat'));
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+
+        // Fallback if ICE gathering finishes immediately
+        setTimeout(() => {
+            if (pc.localDescription) {
+                signalBox.value = btoa(JSON.stringify(pc.localDescription));
+                statusEl.textContent = 'Status: Invite Code ready! Copy and send it to your friend.';
+                statusEl.style.color = '#00f2fe';
+            }
+        }, 500);
+    }
+
+    // Step 2: Person B accepts Invite & generates Reply, OR Person A accepts Reply
+    async function processCode() {
+        const raw = signalBox.value.trim();
+        if (!raw) {
+            statusEl.textContent = 'Status: Please paste a code first.';
+            return;
+        }
+
+        try {
+            const desc = new RTCSessionDescription(JSON.parse(atob(raw)));
+            await pc.setRemoteDescription(desc);
+
+            if (desc.type === 'offer') {
+                statusEl.textContent = 'Status: Generating reply code...';
+                const answer = await pc.createAnswer();
+                await pc.setLocalDescription(answer);
+
+                setTimeout(() => {
+                    if (pc.localDescription) {
+                        signalBox.value = btoa(JSON.stringify(pc.localDescription));
+                        statusEl.textContent = 'Status: Reply Code ready! Copy and send it back to Person A.';
+                        statusEl.style.color = '#00f2fe';
+                    }
+                }, 500);
+            } else {
+                statusEl.textContent = 'Status: Linking devices over local network...';
+            }
+        } catch (err) {
+            statusEl.textContent = 'Status: Invalid code pasted. Make sure you copied the full text.';
