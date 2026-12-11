@@ -183,7 +183,6 @@
 </div>
 
 <script>
-    // Pure browser WebRTC with empty iceServers for 100% offline local network operation
     const pc = new RTCPeerConnection({ iceServers: [] });
 
     const usernameInput = document.getElementById('usernameInput');
@@ -195,7 +194,6 @@
     const setupBox = document.getElementById('setupBox');
 
     let dataChannel = null;
-    let isGatheringComplete = false;
 
     function getMyName() {
         return usernameInput.value.trim() || 'Me';
@@ -232,27 +230,22 @@
         };
     }
 
-    // Listen for incoming data channel (Person B)
     pc.ondatachannel = (event) => {
         bindDataChannel(event.channel);
     };
 
-    // Wait for all local network candidates before outputting final code
     pc.onicecandidate = (event) => {
         if (event.candidate === null && pc.localDescription) {
-            isGatheringComplete = true;
             signalBox.value = btoa(JSON.stringify(pc.localDescription));
         }
     };
 
-    // Step 1: Person A creates initial offer
     async function createInvite() {
         statusEl.textContent = 'Status: Gathering local network address...';
         bindDataChannel(pc.createDataChannel('offline-chat'));
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
 
-        // Fallback if ICE gathering finishes immediately
         setTimeout(() => {
             if (pc.localDescription) {
                 signalBox.value = btoa(JSON.stringify(pc.localDescription));
@@ -262,7 +255,6 @@
         }, 500);
     }
 
-    // Step 2: Person B accepts Invite & generates Reply, OR Person A accepts Reply
     async function processCode() {
         const raw = signalBox.value.trim();
         if (!raw) {
@@ -291,3 +283,22 @@
             }
         } catch (err) {
             statusEl.textContent = 'Status: Invalid code pasted. Make sure you copied the full text.';
+            statusEl.style.color = '#ff5252';
+        }
+    }
+
+    function sendMessage() {
+        const text = msgInput.value.trim();
+        if (!text || !dataChannel || dataChannel.readyState !== 'open') return;
+
+        const payload = {
+            sender: getMyName(),
+            text: text
+        };
+
+        dataChannel.send(JSON.stringify(payload));
+        addChatMsg(getMyName(), text, 'me');
+        msgInput.value = '';
+    }
+
+    function addChatMsg(sender, text, type) {
